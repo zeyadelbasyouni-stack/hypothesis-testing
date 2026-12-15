@@ -23,46 +23,97 @@ def parse_raw_data(text):
         return None
     return arr
 
-# Plot the distribution curve, shade rejection region(s), and mark C.V. & Test Value
-def plot_distribution(dist_name, df, tail, cv, stat):
+# Plot the distribution curve, shade rejection region(s), and mark C.V., percentages & Test Value
+def plot_distribution(dist_name, df, tail, cv, stat, alpha):
     fig, ax = plt.subplots(figsize=(8, 4))
 
     if dist_name == "chi2":
         # Chi-Square starts at 0 and is right-skewed
         dist = stats.chi2(df)
         high_cv = cv[1] if tail == "≠ (Two-tailed)" else cv
-        x_max = max(dist.ppf(0.999), stat * 1.15, high_cv * 1.2)
+        x_max = max(dist.ppf(0.999), stat * 1.15, high_cv * 1.3)
         x = np.linspace(0, x_max, 600)
     else:
         # Normal (Z) and Student's t are symmetric around 0
         dist = stats.norm() if dist_name == "norm" else stats.t(df)
         high_cv = abs(cv[1]) if tail == "≠ (Two-tailed)" else abs(cv)
-        limit = max(4.2, abs(stat) + 1.0, high_cv + 1.0)
+        limit = max(4.2, abs(stat) + 1.2, high_cv + 1.5)
         x = np.linspace(-limit, limit, 600)
 
     y = dist.pdf(x)
+    y_max = float(np.max(y))
     ax.plot(x, y, color="#0F766E", lw=2, label="Distribution Curve")
 
-    # Shade rejection region(s) based on H1
+    # Format percentages for Acceptance and Rejection regions
+    acc_pct = f"{(1 - alpha) * 100:.4g}%"
+    tail_pct = f"{(alpha / 2) * 100:.4g}%" if tail == "≠ (Two-tailed)" else f"{alpha * 100:.4g}%"
+    x_span = x[-1] - x[0]
+
+    # Shade rejection region(s) & write C.V. numbers and percentages on the graph
     if tail == "≠ (Two-tailed)":
         c_low, c_high = cv
         ax.fill_between(x, y, where=(x <= c_low), color="#EF4444", alpha=0.35, label="Rejection Region")
         ax.fill_between(x, y, where=(x >= c_high), color="#EF4444", alpha=0.35)
         ax.axvline(c_low, color="#B91C1C", ls=":", lw=1.5, label=f"C.V. = {c_low:.3f}, {c_high:.3f}")
         ax.axvline(c_high, color="#B91C1C", ls=":", lw=1.5)
+
+        # Write C.V. numbers next to the left & right vertical lines
+        right_cv_str = f"{c_high:.3f}" if dist_name == "chi2" else f"+{c_high:.3f}"
+        ax.text(c_low - 0.015 * x_span, y_max * 0.86, f"{c_low:.3f}", color="#B91C1C", fontsize=9.5, fontweight="bold", ha="right")
+        ax.text(c_high + 0.015 * x_span, y_max * 0.86, right_cv_str, color="#B91C1C", fontsize=9.5, fontweight="bold", ha="left")
+
+        # Write tail percentages on left & right rejection regions
+        left_pt = c_low * 0.55 if dist_name == "chi2" else c_low - 0.03 * x_span
+        left_txt = max(0.02 * x_span, c_low * 0.35) if dist_name == "chi2" else c_low - 0.09 * x_span
+        left_ha = "center" if dist_name == "chi2" else "right"
+        ax.annotate(tail_pct, xy=(left_pt, y_max * 0.04), xytext=(left_txt, y_max * 0.18),
+                    ha=left_ha, fontsize=10, fontweight="bold", color="#374151",
+                    arrowprops=dict(arrowstyle="->", color="#B91C1C", lw=1))
+
+        ax.annotate(tail_pct, xy=(c_high + 0.03 * x_span, y_max * 0.04), xytext=(c_high + 0.09 * x_span, y_max * 0.18),
+                    ha="left", fontsize=10, fontweight="bold", color="#374151",
+                    arrowprops=dict(arrowstyle="->", color="#B91C1C", lw=1))
+
+        # Write acceptance percentage in the center
+        x_mid = float(np.clip(dist.median(), c_low + 0.1 * (c_high - c_low), c_high - 0.1 * (c_high - c_low))) if dist_name == "chi2" else 0.0
+        ax.text(x_mid, y_max * 0.18, acc_pct, ha="center", va="center", fontsize=12, fontweight="bold", color="#1F2937")
+
     elif tail == "> (Right-tailed)":
         ax.fill_between(x, y, where=(x >= cv), color="#EF4444", alpha=0.35, label="Rejection Region")
         ax.axvline(cv, color="#B91C1C", ls=":", lw=1.5, label=f"C.V. = {cv:.3f}")
+
+        # Write C.V. number on the right line & percentages
+        cv_str = f"+{cv:.3f}" if (dist_name != "chi2" and cv > 0) else f"{cv:.3f}"
+        ax.text(cv + 0.015 * x_span, y_max * 0.86, cv_str, color="#B91C1C", fontsize=9.5, fontweight="bold", ha="left")
+        ax.annotate(tail_pct, xy=(cv + 0.03 * x_span, y_max * 0.04), xytext=(cv + 0.09 * x_span, y_max * 0.18),
+                    ha="left", fontsize=10, fontweight="bold", color="#374151",
+                    arrowprops=dict(arrowstyle="->", color="#B91C1C", lw=1))
+
+        x_mid = min(float(dist.median()), cv * 0.55) if dist_name == "chi2" else min(0.0, cv - 0.15 * x_span)
+        ax.text(x_mid, y_max * 0.18, acc_pct, ha="center", va="center", fontsize=12, fontweight="bold", color="#1F2937")
+
     else:
         ax.fill_between(x, y, where=(x <= cv), color="#EF4444", alpha=0.35, label="Rejection Region")
         ax.axvline(cv, color="#B91C1C", ls=":", lw=1.5, label=f"C.V. = {cv:.3f}")
+
+        # Write C.V. number on the left line & percentages
+        ax.text(cv - 0.015 * x_span, y_max * 0.86, f"{cv:.3f}", color="#B91C1C", fontsize=9.5, fontweight="bold", ha="right")
+        left_pt = cv * 0.55 if dist_name == "chi2" else cv - 0.03 * x_span
+        left_txt = max(0.02 * x_span, cv * 0.35) if dist_name == "chi2" else cv - 0.09 * x_span
+        left_ha = "center" if dist_name == "chi2" else "right"
+        ax.annotate(tail_pct, xy=(left_pt, y_max * 0.04), xytext=(left_txt, y_max * 0.18),
+                    ha=left_ha, fontsize=10, fontweight="bold", color="#374151",
+                    arrowprops=dict(arrowstyle="->", color="#B91C1C", lw=1))
+
+        x_mid = max(float(dist.median()), cv * 1.35) if dist_name == "chi2" else max(0.0, cv + 0.15 * x_span)
+        ax.text(x_mid, y_max * 0.18, acc_pct, ha="center", va="center", fontsize=12, fontweight="bold", color="#1F2937")
 
     # Mark calculated test statistic
     ax.axvline(stat, color="#1D4ED8", ls="--", lw=2.2, label=f"Test Value = {stat:.3f}")
 
     if dist_name == "chi2":
         ax.set_xlim(left=0)
-    ax.set_ylim(bottom=0)
+    ax.set_ylim(0, y_max * 1.15)
     ax.set_title(f"{dist_name.upper()} Distribution ({tail})")
     ax.set_xlabel("Test Statistic Value")
     ax.set_ylabel("Density")
@@ -208,4 +259,4 @@ if stat is not None:
     else:
         st.success(f"**Fail to Reject H₀** — The test value ({stat:.3f}) falls in the **Acceptance Region**. The test is **not statistically significant** at α = {alpha}.")
 
-    plot_distribution(dist_name, df, tail, cv, stat)
+    plot_distribution(dist_name, df, tail, cv, stat, alpha)
